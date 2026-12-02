@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DP-LAB Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical bench instrument, calm and exact.
+   IDEA: the front panel of a lab manometer, the same black round face and cyan as the Feather's display.
+   PICTURE: a big live readout beside a trace that scrolls in real time.
+   COLOUR/TYPE: ink ground, ice text, cyan trace, amber for recovering, Space Grotesk numerals + Inter.
+   LAYOUT: top bar (connect), readout + stats, then a full-width chart, then commands and log. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#eef5f7,#071a22);--panel:light-dark(#ffffff,#0c2731);--line:light-dark(#cfe0e5,#1a3d49);
+ --ink:light-dark(#06222e,#e3f3f7);--mute:light-dark(#557480,#86a8b3);
+ --cyan:light-dark(#0083a8,#2fd3ff);--amber:#e69500;--red:#e0484f;--green:light-dark(#1f8a4c,#4fd68b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:20px max(4vw,14px) 40px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px}
+h1{font:600 26px/1.1 "Space Grotesk",sans-serif;margin:0}
+h1 small{font:500 14px Inter,sans-serif;color:var(--mute);margin-left:8px}
+button,select{font:500 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:focus-visible,select:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+button.primary{background:var(--cyan);color:#04161d;border-color:transparent}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:99px;background:var(--panel);border:1px solid var(--line);font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute)}
+.chip.on .dot{background:var(--green)}.chip.wait .dot{background:var(--amber)}.chip.err .dot{background:var(--red)}
+.top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+.face{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:250px;
+ background:radial-gradient(circle at 50% 45%,#0f3443 0,#06161d 70%);color:#e3f3f7;border:none}
+.face .lbl{color:#86a8b3;font-size:13px;letter-spacing:.02em}
+.val{font:600 clamp(52px,9vw,92px)/1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums;margin:10px 0 4px;white-space:nowrap}
+.val.rec{color:var(--amber)}
+.unit{font-size:18px;color:#bfe9f5}
+.state{margin-top:12px;font-size:14px;color:#2fd3ff}.state.rec{color:var(--amber)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stat{padding:12px;border-radius:12px;background:var(--bg)}
+.stat b{display:block;font:600 22px "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat span{font-size:13px;color:var(--mute)}
+.chart{margin-top:16px}
+.chart .head{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:8px}
+.chart h2,.bottom h2{font:600 18px "Space Grotesk",sans-serif;margin:0}
+.fig{position:relative;height:320px}.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.bottom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:16px;margin-top:16px}
+.note{font-size:14px;color:var(--mute);margin:10px 0 0}
+input[type=text]{font:16px Inter,sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);flex:1}
+#log{height:220px;overflow:auto;font:13px/1.5 "JetBrains Mono",monospace;background:var(--bg);border-radius:10px;padding:10px;margin-top:10px;white-space:pre-wrap;word-break:break-all}
+#log .ev{color:var(--amber)}#log .tx{color:var(--cyan)}#log .er{color:var(--red)}
+.banner{display:none;background:var(--red);color:#fff;padding:12px 16px;border-radius:12px;margin-bottom:14px}
+dialog{border:none;border-radius:16px;padding:22px;max-width:420px;background:var(--panel);color:var(--ink)}
+dialog::backdrop{background:#0009}
+@media(max-width:800px){.top,.bottom{grid-template-columns:minmax(0,1fr)}.fig{height:260px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <div class="banner" id="nosupport">This browser has no Web Bluetooth. Use Chrome or Edge on Windows, macOS, Linux, ChromeOS or Android. On iPhone or iPad, use the Bluefy browser.</div>
+ <header>
+  <h1>DP-LAB monitor <small id="devname">not connected</small></h1>
+  <div class="row">
+   <span class="chip" id="chip"><span class="dot"></span><span id="chiptext">Disconnected</span></span>
+   <button class="primary" id="connect">Connect</button>
+   <button id="demo" title="Simulated data for trying the page without hardware">Demo</button>
+  </div>
+ </header>
+
+ <div class="top">
+  <div class="card face">
+   <div class="lbl">Differential pressure</div>
+   <div class="val" id="val">---.---</div>
+   <div class="unit" id="unitlbl">in H₂O</div>
+   <div class="state" id="state">Waiting for device</div>
+  </div>
+  <div class="card">
+   <div class="row" style="justify-content:space-between;margin-bottom:12px">
+    <h2 style="font:600 18px 'Space Grotesk',sans-serif;margin:0">Window statistics</h2>
+    <select id="unit" aria-label="Units"><option value="in">in H₂O</option><option value="pa">Pa</option></select>
+   </div>
+   <div class="stats">
+    <div class="stat"><span>Mean</span><b id="sMean">—</b></div>
+    <div class="stat"><span>Std dev</span><b id="sStd">—</b></div>
+    <div class="stat"><span>Min</span><b id="sMin">—</b></div>
+    <div class="stat"><span>Max</span><b id="sMax">—</b></div>
+    <div class="stat"><span>Samples in window</span><b id="sN">0</b></div>
+    <div class="stat"><span>Update rate</span><b id="sRate">—</b></div>
+   </div>
+  </div>
+ </div>
+
+ <div class="card chart">
+  <div class="head">
+   <h2>Live trace</h2>
+   <div class="row">
+    <select id="win" aria-label="Time window">
+     <option value="30">30 s</option><option value="120" selected>2 min</option><option value="600">10 min</option><option value="1800">30 min</option>
+    </select>
+    <button id="pause">Pause</button>
+    <button id="clear">Clear</button>
+   </div>
+  </div>
+  <div class="fig"><canvas id="cv"></canvas></div>
+ </div>
+
+ <div class="bottom">
+  <div class="card">
+   <h2>Device commands</h2>
+   <div class="row" style="margin-top:12px">
+    <button id="zero" disabled>Zero…</button>
+    <button id="status" disabled>Status</button>
+    <button id="help" disabled>Help</button>
+   </div>
+   <form class="row" id="sendform" style="margin-top:10px">
+    <input type="text" id="cmd" placeholder="Custom command" autocomplete="off" aria-label="Custom command">
+    <button id="send" disabled>Send</button>
+   </form>
+   <h2 style="margin-top:20px">Recording</h2>
+   <div class="row" style="margin-top:12px">
+    <button id="rec">Start recording</button>
+    <button id="save" disabled>Save CSV</button>
+   </div>
+   <p class="note" id="recinfo">Every reading gets a timestamp; events are logged too.</p>
+  </div>
+  <div class="card">
+   <div class="row" style="justify-content:space-between">
+    <h2>Device log</h2>
+    <button id="clrlog">Clear log</button>
+   </div>
+   <div id="log" aria-live="polite"></div>
+  </div>
+ </div>
+</div>
+
+<dialog id="zdlg">
+ <h2 style="font:600 20px 'Space Grotesk',sans-serif;margin:0 0 8px">Zero the sensor?</h2>
+ <p style="margin:0 0 18px">Only zero with <b>both pressure ports at the same pressure</b> (tubes disconnected or joined together). This sets an electronic offset; it does not equalize anything.</p>
+ <div class="row" style="justify-content:flex-end">
+  <button id="zno">Cancel</button>
+  <button class="primary" id="zyes">Ports equalized, zero now</button>
+ </div>
+</dialog>
+
+<script>
+{
+const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e'; // we write here
+const TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e'; // device notifies here
+const PA_PER_INH2O = 249.0889;
+const $ = id => document.getElementById(id);
+
+let device = null, rxChar = null, buf = '', userDisconnect = false;
+let data = [];            // {t: ms, v: inH2O} for chart (valid readings only)
+let paused = false, unit = 'in', demoTimer = null;
+let recording = false, recRows = [];
+let lastTimes = [];
+const MAX_KEEP_MS = 30 * 60 * 1000;
+
+if (!navigator.bluetooth) { $('nosupport').style.display = 'block'; $('connect').disabled = true; }
+
+// ---- formatting ----
+const conv = v => unit === 'pa' ? v * PA_PER_INH2O : v;
+const fmt = v => unit === 'pa' ? (v >= 0 ? '+' : '') + conv(v).toFixed(2) : (v >= 0 ? '+' : '') + v.toFixed(4);
+const ulabel = () => unit === 'pa' ? 'Pa' : 'in H₂O';
+
+function setChip(cls, text) { $('chip').className = 'chip ' + cls; $('chiptext').textContent = text; }
+function setCmds(on) { ['zero','status','help','send'].forEach(id => $(id).disabled = !on); }
+
+function log(text, cls) {
+  const el = $('log'), d = document.createElement('div');
+  d.textContent = new Date().toLocaleTimeString() + '  ' + text;
+  if (cls) d.className = cls;
+  const stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+  el.appendChild(d);
+  while (el.childNodes.length > 500) el.removeChild(el.firstChild);
+  if (stick) el.scrollTop = el.scrollHeight;
+}
+
+// ---- incoming line parsing ----
+function handleLine(line) {
+  line = line.trim(); if (!line) return;
+  const now = Date.now();
+  const p = line.split(',');
+  if (p[0] === 'DP') {
+    if (p[1] === 'RECOVERING') {
+      $('val').textContent = '---.---'; $('val').className = 'val rec';
+      $('state').textContent = 'Sensor recovering (' + (p[2] || '') + ' good samples)';
+      $('state').className = 'state rec';
+      record(now, '', 'RECOVERING');
+    } else {
+      const v = parseFloat(p[1]);
+      if (!isFinite(v)) return;
+      const mode = p[2] || '';
+      $('val').textContent = fmt(Math.abs(v) < 0.00005 ? 0 : v); $('val').className = 'val';
+      $('state').textContent = mode === 'ZEROED' ? 'Low range · zeroed' : 'Low range · live (not zeroed)';
+      $('state').className = 'state';
+      if (!paused) data.push({ t: now, v });
+      while (data.length && now - data[0].t > MAX_KEEP_MS) data.shift();
+      lastTimes.push(now); if (lastTimes.length > 20) lastTimes.shift();
+      record(now, v, mode);
+    }
+    return;
+  }
+  // Everything else (EVENT, ZERO, INFO, CMD...) goes to the log
+  const cls = /^(EVENT|ZERO,FAILED|ZERO,REJECTED|CMD,UNKNOWN)/.test(line) ? 'ev' : '';
+  log(line, cls);
+  if (recording) recRows.push([new Date(now).toISOString(), '', '', '"' + line.replace(/"/g, '""') + '"']);
+}
+
+function onNotify(e) {
+  buf += new TextDecoder().decode(e.target.value);
+  let i;
+  while ((i = buf.indexOf('\n')) >= 0) { handleLine(buf.slice(0, i)); buf = buf.slice(i + 1); }
+  if (buf.length > 512) buf = '';
+}
+
+// ---- connect / disconnect ----
+async function connect() {
+  stopDemo();
+  try {
+    setChip('wait', 'Choosing device…');
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ name: 'DP-LAB' }, { services: [NUS] }],
+      optionalServices: [NUS]
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    userDisconnect = false;
+    await openGatt();
+  } catch (err) {
+    setChip('', 'Disconnected');
+    if (err.name !== 'NotFoundError') log('Connect failed: ' + err.message, 'er');
+  }
+}
+
+async function openGatt() {
+  setChip('wait', 'Connecting…');
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(NUS);
+  rxChar = await svc.getCharacteristic(RX);
+  const tx = await svc.getCharacteristic(TX);
+  await tx.startNotifications();
+  tx.addEventListener('characteristicvaluechanged', onNotify);
+  buf = '';
+  setChip('on', 'Connected');
+  $('devname').textContent = device.name || 'DP-LAB';
+  $('connect').textContent = 'Disconnect';
+  setCmds(true);
+  log('Connected to ' + (device.name || 'device'), 'tx');
+}
+
+async function onDisconnected() {
+  rxChar = null; setCmds(false);
+  $('connect').textContent = 'Connect';
+  $('state').textContent = 'Disconnected'; $('state').className = 'state rec';
+  if (userDisconnect) { setChip('', 'Disconnected'); log('Disconnected'); return; }
+  log('Connection lost, retrying…', 'ev');
+  for (let i = 1; i <= 5; i++) {
+    setChip('wait', 'Reconnecting (' + i + '/5)…');
+    await new Promise(r => setTimeout(r, 1500 * i));
+    try { await openGatt(); return; } catch (e) { /* keep trying */ }
+  }
+  setChip('err', 'Lost: press Connect');
+  log('Could not reconnect. Press Connect.', 'er');
+}
+
+$('connect').onclick = () => {
+  if (device && device.gatt.connected) { userDisconnect = true; device.gatt.disconnect(); }
+  else connect();
+};
+
+async function send(cmd) {
+  if (!rxChar) return;
+  try {
+    await rxChar.writeValue(new TextEncoder().encode(cmd + '\n'));
+    log('> ' + cmd, 'tx');
+  } catch (e) { log('Send failed: ' + e.message, 'er'); }
+}
+
+$('zero').onclick = () => $('zdlg').showModal();
+$('zno').onclick = () => $('zdlg').close();
+$('zyes').onclick = () => { $('zdlg').close(); send('ZERO'); };
+$('status').onclick = () => send('STATUS');
+$('help').onclick = () => send('HELP');
+$('sendform').onsubmit = e => { e.preventDefault(); const c = $('cmd').value.trim(); if (c) { send(c); $('cmd').value = ''; } };
+
+// ---- recording ----
+function record(t, v, mode) {
+  if (!recording) return;
+  recRows.push([new Date(t).toISOString(), v === '' ? '' : v.toFixed(6), mode, '']);
+  $('recinfo').textContent = recRows.length + ' rows recorded';
+}
+$('rec').onclick = () => {
+  recording = !recording;
+  if (recording) { recRows = []; $('save').disabled = true; $('recinfo').textContent = 'Recording…'; }
+  else { $('save').disabled = recRows.length === 0; $('recinfo').textContent = recRows.length + ' rows ready to save'; }
+  $('rec').textContent = recording ? 'Stop recording' : 'Start recording';
+  $('rec').classList.toggle('primary', recording);
+};
+$('save').onclick = () => {
+  const csv = 'timestamp_iso,pressure_inH2O,mode,message\n' + recRows.map(r => r.join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'dp-lab_' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+
+// ---- controls ----
+$('unit').onchange = e => { unit = e.target.value; $('unitlbl').textContent = ulabel(); if (data.length) $('val').textContent = fmt(data[data.length - 1].v); };
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; };
+$('clear').onclick = () => { data = []; };
+$('clrlog').onclick = () => { $('log').innerHTML = ''; };
+
+// ---- demo mode ----
+function stopDemo() { if (demoTimer) { clearInterval(demoTimer); demoTimer = null; $('demo').textContent = 'Demo'; setChip('', 'Disconnected'); } }
+$('demo').onclick = () => {
+  if (demoTimer) { stopDemo(); return; }
+  if (device && device.gatt.connected) return;
+  let k = 0;
+  $('demo').textContent = 'Stop demo'; setChip('wait', 'Demo data');
+  $('devname').textContent = 'simulated';
+  log('Demo mode: simulated readings, not from a device', 'ev');
+  demoTimer = setInterval(() => {
+    k++;
+    const v = 0.12 * Math.sin(k / 40) + 0.03 * Math.sin(k / 7) + (Math.random() - 0.5) * 0.004;
+    handleLine(k % 200 > 190 ? 'DP,RECOVERING,' + (k % 10) + '/5' : 'DP,' + v.toFixed(5) + ',ZEROED');
+  }, 250);
+};
+
+// ---- chart + stats ----
+const cv = $('cv');
+const probe = document.createElement('span'); probe.style.display = 'none'; document.body.appendChild(probe);
+function css(name) { probe.style.color = 'var(' + name + ')'; return getComputedStyle(probe).color; }
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const winMs = +$('win').value * 1000;
+  const tEnd = paused && data.length ? data[data.length - 1].t : Date.now();
+  const pts = data.filter(d => d.t >= tEnd - winMs);
+
+  // stats
+  if (pts.length) {
+    const vs = pts.map(d => conv(d.v));
+    const mean = vs.reduce((a, b) => a + b, 0) / vs.length;
+    const sd = Math.sqrt(vs.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, vs.length - 1));
+    const dec = unit === 'pa' ? 2 : 4;
+    $('sMean').textContent = mean.toFixed(dec); $('sStd').textContent = sd.toFixed(dec + 1);
+    $('sMin').textContent = Math.min(...vs).toFixed(dec); $('sMax').textContent = Math.max(...vs).toFixed(dec);
+  } else ['sMean','sStd','sMin','sMax'].forEach(id => $(id).textContent = '—');
+  $('sN').textContent = pts.length;
+  if (lastTimes.length > 2) {
+    const hz = (lastTimes.length - 1) * 1000 / (lastTimes[lastTimes.length - 1] - lastTimes[0]);
+    $('sRate').textContent = hz.toFixed(1) + ' Hz';
+  }
+
+  const padL = W < 520 ? 52 : 64, padR = 12, padT = 12, padB = 26;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  let lo = -0.01, hi = 0.01;
+  if (pts.length) { lo = Math.min(...pts.map(d => conv(d.v))); hi = Math.max(...pts.map(d => conv(d.v))); }
+  const span = Math.max(hi - lo, unit === 'pa' ? 0.5 : 0.002); const mid = (hi + lo) / 2;
+  lo = mid - span * 0.6; hi = mid + span * 0.6;
+  const x = t => padL + (t - (tEnd - winMs)) / winMs * pw;
+  const y = v => padT + (hi - v) / (hi - lo) * ph;
+
+  g.font = '12px Inter, sans-serif'; g.fillStyle = css('--mute'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  const ticks = W < 520 ? 4 : 6, dec = unit === 'pa' ? 2 : 4;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let i = 0; i <= ticks; i++) {
+    const v = lo + (hi - lo) * i / ticks, yy = Math.round(y(v)) + 0.5;
+    g.beginPath(); g.moveTo(padL, yy); g.lineTo(W - padR, yy); g.stroke();
+    g.fillText(v.toFixed(dec), padL - 6, yy);
+  }
+  if (lo < 0 && hi > 0) { g.strokeStyle = css('--mute'); g.setLineDash([4, 4]); g.beginPath(); g.moveTo(padL, y(0)); g.lineTo(W - padR, y(0)); g.stroke(); g.setLineDash([]); }
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  const secs = winMs / 1000, xt = 4;
+  for (let i = 0; i <= xt; i++) {
+    const s = secs * (1 - i / xt);
+    g.fillText(s === 0 ? 'now' : '-' + (s >= 120 ? (s / 60) + 'm' : s + 's'), padL + pw * i / xt, H - padB + 6);
+  }
+  if (pts.length > 1) {
+    g.strokeStyle = css('--cyan'); g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath();
+    let prev = null;
+    for (const d of pts) {
+      const X = x(d.t), Y = y(conv(d.v));
+      if (prev && d.t - prev > 2000) g.moveTo(X, Y); else if (prev === null) g.moveTo(X, Y); else g.lineTo(X, Y);
+      prev = d.t;
+    }
+    g.stroke();
+  } else {
+    g.fillStyle = css('--mute'); g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('No readings yet. Connect to DP-LAB or press Demo.', padL + pw / 2, padT + ph / 2);
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>
