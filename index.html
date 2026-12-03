@@ -30,6 +30,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .chip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:99px;background:var(--panel);border:1px solid var(--line);font-size:14px}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--mute)}
+.sig .bars{display:inline-flex;align-items:flex-end;gap:2px;height:16px}
+.sig .bars i{width:4px;border-radius:1px;background:var(--line)}
+.sig .bars i:nth-child(1){height:25%}.sig .bars i:nth-child(2){height:50%}.sig .bars i:nth-child(3){height:75%}.sig .bars i:nth-child(4){height:100%}
+.sig[data-q="4"] i,.sig[data-q="3"] i:nth-child(-n+3){background:var(--green)}
+.sig[data-q="2"] i:nth-child(-n+2){background:var(--amber)}
+.sig[data-q="1"] i:nth-child(1){background:var(--red)}
+.sig #sigtext{font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat small{display:block;font-size:13px;color:var(--mute);margin-top:2px}
 .chip.on .dot{background:var(--green)}.chip.wait .dot{background:var(--amber)}.chip.err .dot{background:var(--red)}
 .top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
@@ -54,6 +62,22 @@ input[type=text]{font:16px Inter,sans-serif;min-height:44px;padding:0 12px;borde
 #log{height:220px;overflow:auto;font:13px/1.5 "JetBrains Mono",monospace;background:var(--bg);border-radius:10px;padding:10px;margin-top:10px;white-space:pre-wrap;word-break:break-all}
 #log .ev{color:var(--amber)}#log .tx{color:var(--cyan)}#log .er{color:var(--red)}
 .banner{display:none;background:var(--red);color:#fff;padding:12px 16px;border-radius:12px;margin-bottom:14px}
+
+.ctl{margin-top:16px}
+.ctl .head{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+.ctl h2{font:600 18px "Space Grotesk",sans-serif;margin:0}
+.setgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:14px}
+.set{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:12px;background:var(--bg)}
+.set label{font-weight:600;font-size:14px}
+.set select{width:100%;background:var(--panel)}
+.set small{font-size:13px;color:var(--mute);line-height:1.35}
+.savebar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.savestate{font-size:14px;color:var(--mute);margin-right:auto}
+.savestate.dirty{color:var(--amber);font-weight:600}
+.warn{display:none;margin-top:12px;padding:10px 12px;border-radius:10px;background:light-dark(#fff3dc,#3a2a08);color:light-dark(#7a4b00,#ffd27a);font-size:14px}
+button.danger{border-color:var(--red);color:var(--red)}
+@media(max-width:900px){.setgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.setgrid{grid-template-columns:minmax(0,1fr)}}
 dialog{border:none;border-radius:16px;padding:22px;max-width:420px;background:var(--panel);color:var(--ink)}
 dialog::backdrop{background:#0009}
 @media(max-width:800px){.top,.bottom{grid-template-columns:minmax(0,1fr)}.fig{height:260px}}
@@ -67,6 +91,7 @@ dialog::backdrop{background:#0009}
   <h1>DP-LAB monitor <small id="devname">not connected</small></h1>
   <div class="row">
    <span class="chip" id="chip"><span class="dot"></span><span id="chiptext">Disconnected</span></span>
+   <span class="chip sig" id="sig" data-q="0" title="Bluetooth signal strength measured by the Feather"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="sigtext">Signal —</span></span>
    <button class="primary" id="connect">Connect</button>
    <button id="demo" title="Simulated data for trying the page without hardware">Demo</button>
   </div>
@@ -90,7 +115,7 @@ dialog::backdrop{background:#0009}
     <div class="stat"><span>Min</span><b id="sMin">—</b></div>
     <div class="stat"><span>Max</span><b id="sMax">—</b></div>
     <div class="stat"><span>Samples in window</span><b id="sN">0</b></div>
-    <div class="stat"><span>Update rate</span><b id="sRate">—</b></div>
+    <div class="stat"><span>Link health, last 10 s</span><b id="sRate">—</b><small id="sLink">Waiting for data</small></div>
    </div>
   </div>
  </div>
@@ -109,15 +134,60 @@ dialog::backdrop{background:#0009}
   <div class="fig"><canvas id="cv"></canvas></div>
  </div>
 
- <div class="bottom">
-  <div class="card">
-   <h2>Device commands</h2>
-   <div class="row" style="margin-top:12px">
-    <button id="zero" disabled>Zero…</button>
+ <div class="card ctl">
+  <div class="head">
+   <h2>Device controls</h2>
+   <div class="row">
+    <button id="zero" class="primary" disabled>Zero…</button>
+    <button id="raw" disabled title="Remove the zero offset and show the sensor's raw reading">Clear zero (raw)</button>
     <button id="status" disabled>Status</button>
     <button id="help" disabled>Help</button>
    </div>
-   <form class="row" id="sendform" style="margin-top:10px">
+  </div>
+  <div class="setgrid">
+   <div class="set">
+    <label for="setRate">Sample rate</label>
+    <select id="setRate" disabled>
+     <option value="0.5">0.5 Hz</option><option value="1">1 Hz</option><option value="2">2 Hz</option>
+     <option value="4">4 Hz</option><option value="5">5 Hz</option><option value="10">10 Hz</option><option value="20">20 Hz</option>
+    </select>
+    <small>Readings per second, streamed live. Default 4 Hz.</small>
+   </div>
+   <div class="set">
+    <label for="setAvg">Sensor averaging</label>
+    <select id="setAvg" disabled>
+     <option value="1">Off (1×)</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option>
+    </select>
+    <small>Averaging inside the DLHR. More is quieter but slower. Default 8×.</small>
+   </div>
+   <div class="set">
+    <label for="setSmooth">Smoothing</label>
+    <select id="setSmooth" disabled>
+     <option value="1">Off</option><option value="2">2 samples</option><option value="4">4 samples</option><option value="8">8 samples</option><option value="16">16 samples</option><option value="32">32 samples</option>
+    </select>
+    <small id="smoothHint">Rolling average on the ESP. Steadier number, slower response.</small>
+   </div>
+   <div class="set">
+    <label for="setUnits">Units on device screen</label>
+    <select id="setUnits" disabled>
+     <option value="IN">in H₂O</option><option value="PA">Pa</option>
+    </select>
+    <small>Only changes the round display. The stream is always in H₂O.</small>
+   </div>
+  </div>
+  <div class="warn" id="rateWarn"></div>
+  <div class="savebar">
+   <span class="savestate" id="saveState">Connect to read the device settings</span>
+   <button id="saveCfg" disabled>Save to device</button>
+   <button id="defaults" disabled>Restore defaults</button>
+   <button id="reboot" class="danger" disabled>Reboot…</button>
+  </div>
+ </div>
+
+ <div class="bottom">
+  <div class="card">
+   <h2>Custom command</h2>
+   <form class="row" id="sendform" style="margin-top:12px">
     <input type="text" id="cmd" placeholder="Custom command" autocomplete="off" aria-label="Custom command">
     <button id="send" disabled>Send</button>
    </form>
@@ -139,11 +209,11 @@ dialog::backdrop{background:#0009}
 </div>
 
 <dialog id="zdlg">
- <h2 style="font:600 20px 'Space Grotesk',sans-serif;margin:0 0 8px">Zero the sensor?</h2>
- <p style="margin:0 0 18px">Only zero with <b>both pressure ports at the same pressure</b> (tubes disconnected or joined together). This sets an electronic offset; it does not equalize anything.</p>
+ <h2 id="dlgTitle" style="font:600 20px 'Space Grotesk',sans-serif;margin:0 0 8px"></h2>
+ <p id="dlgBody" style="margin:0 0 18px"></p>
  <div class="row" style="justify-content:flex-end">
   <button id="zno">Cancel</button>
-  <button class="primary" id="zyes">Ports equalized, zero now</button>
+  <button class="primary" id="zyes"></button>
  </div>
 </dialog>
 
@@ -160,6 +230,11 @@ let data = [];            // {t: ms, v: inH2O} for chart (valid readings only)
 let paused = false, unit = 'in', demoTimer = null;
 let recording = false, recRows = [];
 let lastTimes = [];
+let arrivals = [];          // arrival time of every DP line, for link health
+let rssi = null, rssiAt = 0, linkSince = 0, reconnects = 0;
+let expectedHz = 4;
+let cfg = null;              // last CFG line from the device
+const demoDev = { rate: 4, avg: 8, smooth: 1, units: 'IN', zeroed: 1, zero: 0.000412, saved: 1 };
 const MAX_KEEP_MS = 30 * 60 * 1000;
 
 if (!navigator.bluetooth) { $('nosupport').style.display = 'block'; $('connect').disabled = true; }
@@ -169,8 +244,53 @@ const conv = v => unit === 'pa' ? v * PA_PER_INH2O : v;
 const fmt = v => unit === 'pa' ? (v >= 0 ? '+' : '') + conv(v).toFixed(2) : (v >= 0 ? '+' : '') + v.toFixed(4);
 const ulabel = () => unit === 'pa' ? 'Pa' : 'in H₂O';
 
+function rssiNow() { return rssi !== null && Date.now() - rssiAt < 3000 ? rssi : ''; }
+function resetLink() { arrivals = []; lastTimes = []; rssi = null; rssiAt = 0; linkSince = Date.now(); }
 function setChip(cls, text) { $('chip').className = 'chip ' + cls; $('chiptext').textContent = text; }
-function setCmds(on) { ['zero','status','help','send'].forEach(id => $(id).disabled = !on); }
+const CTL_IDS = ['zero','raw','status','help','send','setRate','setAvg','setSmooth','setUnits','saveCfg','defaults','reboot'];
+function setCmds(on) { CTL_IDS.forEach(id => $(id).disabled = !on); }
+
+// Reflect the device's reported settings in the controls.
+function selectValue(sel, val, label) {
+  const v = String(val);
+  if (![...sel.options].some(o => o.value === v)) {
+    const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o);
+  }
+  sel.value = v;
+}
+function applyCfg(line) {
+  const c = {};
+  line.split(',').slice(1).forEach(kv => { const i = kv.indexOf('='); if (i > 0) c[kv.slice(0, i)] = kv.slice(i + 1); });
+  cfg = c;
+  const rate = parseFloat(c.rate);
+  if (isFinite(rate)) selectValue($('setRate'), +rate.toFixed(2), +rate.toFixed(2) + ' Hz');
+  if (c.avg) selectValue($('setAvg'), +c.avg, c.avg + '×');
+  if (c.smooth) selectValue($('setSmooth'), +c.smooth, c.smooth + ' samples');
+  if (c.units) $('setUnits').value = c.units;
+  const conv = parseFloat(c.conv);
+  let hz = isFinite(rate) ? rate : 4;
+  if (conv > 0) hz = Math.min(hz, 1000 / (conv + 5));
+  if (Math.abs(hz - expectedHz) > 0.01) { arrivals = []; linkSince = Date.now(); }  // restart health window
+  expectedHz = hz;
+  const sm = +c.smooth || 1;
+  $('smoothHint').textContent = sm > 1
+    ? 'Averaging the last ' + sm + ' samples ≈ ' + (sm / (rate || 4)).toFixed(1) + ' s of data.'
+    : 'Rolling average on the ESP. Steadier number, slower response.';
+  const saved = c.saved === '1';
+  $('saveState').textContent = (saved ? 'Saved on device' : 'Unsaved changes: press Save to keep them after power off') +
+    (c.fw ? ' · firmware ' + c.fw : '') + (conv > 0 ? ' · conversion ' + conv + ' ms' : '');
+  $('saveState').className = 'savestate' + (saved ? '' : ' dirty');
+  if (!(conv > 0 && conv + 5 >= 1000 / rate)) $('rateWarn').style.display = 'none';
+}
+
+function ask(title, body, okText) {
+  return new Promise(res => {
+    $('dlgTitle').textContent = title; $('dlgBody').innerHTML = body; $('zyes').textContent = okText;
+    const done = v => { $('zdlg').close(); $('zyes').onclick = $('zno').onclick = null; res(v); };
+    $('zyes').onclick = () => done(true); $('zno').onclick = () => done(false);
+    $('zdlg').showModal();
+  });
+}
 
 function log(text, cls) {
   const el = $('log'), d = document.createElement('div');
@@ -187,7 +307,14 @@ function handleLine(line) {
   line = line.trim(); if (!line) return;
   const now = Date.now();
   const p = line.split(',');
+  if (p[0] === 'RSSI') {
+    const r = parseInt(p[1], 10);
+    if (isFinite(r)) { rssi = r; rssiAt = now; }
+    return;
+  }
   if (p[0] === 'DP') {
+    arrivals.push(now);
+    while (arrivals.length && now - arrivals[0] > 10000) arrivals.shift();
     if (p[1] === 'RECOVERING') {
       $('val').textContent = '---.---'; $('val').className = 'val rec';
       $('state').textContent = 'Sensor recovering (' + (p[2] || '') + ' good samples)';
@@ -198,7 +325,7 @@ function handleLine(line) {
       if (!isFinite(v)) return;
       const mode = p[2] || '';
       $('val').textContent = fmt(Math.abs(v) < 0.00005 ? 0 : v); $('val').className = 'val';
-      $('state').textContent = mode === 'ZEROED' ? 'Low range · zeroed' : 'Low range · live (not zeroed)';
+      $('state').textContent = mode === 'ZEROED' ? 'Zeroed' : 'Raw reading (not zeroed)';
       $('state').className = 'state';
       if (!paused) data.push({ t: now, v });
       while (data.length && now - data[0].t > MAX_KEEP_MS) data.shift();
@@ -208,9 +335,21 @@ function handleLine(line) {
     return;
   }
   // Everything else (EVENT, ZERO, INFO, CMD...) goes to the log
-  const cls = /^(EVENT|ZERO,FAILED|ZERO,REJECTED|CMD,UNKNOWN)/.test(line) ? 'ev' : '';
+  if (p[0] === 'CFG') {
+    applyCfg(line);
+    log('Settings: ' + $('setRate').selectedOptions[0].textContent + ' · averaging ' + $('setAvg').selectedOptions[0].textContent +
+      ' · smoothing ' + $('setSmooth').selectedOptions[0].textContent + ' · ' + $('setUnits').selectedOptions[0].textContent +
+      (cfg.saved === '1' ? ' · saved' : ' · not saved'), 'tx');
+    if (recording) recRows.push([new Date(now).toISOString(), '', '', rssiNow(), '"' + line + '"']);
+    return;
+  }
+  if (p[0] === 'WARN' && p[1] === 'RATE') {
+    $('rateWarn').textContent = 'The sensor can’t keep up: ' + p.slice(2).join(', ') + '. Lower the rate or the averaging.';
+    $('rateWarn').style.display = 'block';
+  }
+  const cls = /^(ERR|WARN)/.test(line) ? 'er' : /^(EVENT|ZERO,FAILED|ZERO,REJECTED|CMD,UNKNOWN)/.test(line) ? 'ev' : '';
   log(line, cls);
-  if (recording) recRows.push([new Date(now).toISOString(), '', '', '"' + line.replace(/"/g, '""') + '"']);
+  if (recording) recRows.push([new Date(now).toISOString(), '', '', rssiNow(), '"' + line.replace(/"/g, '""') + '"']);
 }
 
 function onNotify(e) {
@@ -231,6 +370,7 @@ async function connect() {
     });
     device.addEventListener('gattserverdisconnected', onDisconnected);
     userDisconnect = false;
+    reconnects = 0;
     await openGatt();
   } catch (err) {
     setChip('', 'Disconnected');
@@ -246,7 +386,9 @@ async function openGatt() {
   const tx = await svc.getCharacteristic(TX);
   await tx.startNotifications();
   tx.addEventListener('characteristicvaluechanged', onNotify);
+  setTimeout(() => send('CFG'), 300);  // ask for current settings
   buf = '';
+  resetLink();
   setChip('on', 'Connected');
   $('devname').textContent = device.name || 'DP-LAB';
   $('connect').textContent = 'Disconnect';
@@ -255,10 +397,12 @@ async function openGatt() {
 }
 
 async function onDisconnected() {
-  rxChar = null; setCmds(false);
+  rxChar = null; setCmds(false); cfg = null;
+  $('saveState').textContent = 'Connect to read the device settings'; $('saveState').className = 'savestate';
   $('connect').textContent = 'Connect';
   $('state').textContent = 'Disconnected'; $('state').className = 'state rec';
   if (userDisconnect) { setChip('', 'Disconnected'); log('Disconnected'); return; }
+  reconnects++;
   log('Connection lost, retrying…', 'ev');
   for (let i = 1; i <= 5; i++) {
     setChip('wait', 'Reconnecting (' + i + '/5)…');
@@ -275,6 +419,7 @@ $('connect').onclick = () => {
 };
 
 async function send(cmd) {
+  if (demoTimer) { demoCommand(cmd); return; }
   if (!rxChar) return;
   try {
     await rxChar.writeValue(new TextEncoder().encode(cmd + '\n'));
@@ -282,9 +427,19 @@ async function send(cmd) {
   } catch (e) { log('Send failed: ' + e.message, 'er'); }
 }
 
-$('zero').onclick = () => $('zdlg').showModal();
-$('zno').onclick = () => $('zdlg').close();
-$('zyes').onclick = () => { $('zdlg').close(); send('ZERO'); };
+$('zero').onclick = async () => {
+  if (await ask('Zero the sensor?', 'Only zero with <b>both pressure ports at the same pressure</b> (tubes disconnected or joined together). This sets an electronic offset; it does not equalize anything.', 'Ports equalized, zero now')) send('ZERO');
+};
+$('raw').onclick = () => send('RAW');
+$('setRate').onchange = e => send('RATE ' + e.target.value);
+$('setAvg').onchange = e => send('AVG ' + e.target.value);
+$('setSmooth').onchange = e => send('SMOOTH ' + e.target.value);
+$('setUnits').onchange = e => send('UNITS ' + e.target.value);
+$('saveCfg').onclick = () => send('SAVE');
+$('defaults').onclick = () => send('DEFAULTS');
+$('reboot').onclick = async () => {
+  if (await ask('Reboot the device?', 'The connection drops for a few seconds and this page reconnects by itself. <b>The zero offset is lost</b> and unsaved settings go back to the saved ones.', 'Reboot')) send('REBOOT');
+};
 $('status').onclick = () => send('STATUS');
 $('help').onclick = () => send('HELP');
 $('sendform').onsubmit = e => { e.preventDefault(); const c = $('cmd').value.trim(); if (c) { send(c); $('cmd').value = ''; } };
@@ -292,7 +447,7 @@ $('sendform').onsubmit = e => { e.preventDefault(); const c = $('cmd').value.tri
 // ---- recording ----
 function record(t, v, mode) {
   if (!recording) return;
-  recRows.push([new Date(t).toISOString(), v === '' ? '' : v.toFixed(6), mode, '']);
+  recRows.push([new Date(t).toISOString(), v === '' ? '' : v.toFixed(6), mode, rssiNow(), '']);
   $('recinfo').textContent = recRows.length + ' rows recorded';
 }
 $('rec').onclick = () => {
@@ -303,7 +458,7 @@ $('rec').onclick = () => {
   $('rec').classList.toggle('primary', recording);
 };
 $('save').onclick = () => {
-  const csv = 'timestamp_iso,pressure_inH2O,mode,message\n' + recRows.map(r => r.join(',')).join('\n');
+  const csv = 'timestamp_iso,pressure_inH2O,mode,rssi_dBm,message\n' + recRows.map(r => r.join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   a.download = 'dp-lab_' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.csv';
@@ -318,25 +473,90 @@ $('clear').onclick = () => { data = []; };
 $('clrlog').onclick = () => { $('log').innerHTML = ''; };
 
 // ---- demo mode ----
-function stopDemo() { if (demoTimer) { clearInterval(demoTimer); demoTimer = null; $('demo').textContent = 'Demo'; setChip('', 'Disconnected'); } }
+function stopDemo() { if (demoTimer) { clearInterval(demoTimer); demoTimer = null; setCmds(false); $('demo').textContent = 'Demo'; setChip('', 'Disconnected'); } }
 $('demo').onclick = () => {
   if (demoTimer) { stopDemo(); return; }
   if (device && device.gatt.connected) return;
-  let k = 0;
   $('demo').textContent = 'Stop demo'; setChip('wait', 'Demo data');
   $('devname').textContent = 'simulated';
   log('Demo mode: simulated readings, not from a device', 'ev');
-  demoTimer = setInterval(() => {
-    k++;
-    const v = 0.12 * Math.sin(k / 40) + 0.03 * Math.sin(k / 7) + (Math.random() - 0.5) * 0.004;
-    handleLine(k % 200 > 190 ? 'DP,RECOVERING,' + (k % 10) + '/5' : 'DP,' + v.toFixed(5) + ',ZEROED');
-  }, 250);
+  resetLink();
+  setCmds(true);
+  demoCfg();
+  startDemoTimer();
 };
+function demoCfg() {
+  const d = demoDev, conv = { 1: 5, 2: 9, 4: 17, 8: 33, 16: 66 }[d.avg];
+  handleLine('CFG,rate=' + d.rate.toFixed(2) + ',avg=' + d.avg + ',smooth=' + d.smooth + ',units=' + d.units +
+    ',zeroed=' + d.zeroed + ',zero=' + d.zero.toFixed(6) + ',saved=' + d.saved + ',conv=' + conv + ',fw=demo');
+  if (conv + 5 >= 1000 / d.rate) handleLine('WARN,RATE,conversion takes ' + conv + ' ms at AVG ' + d.avg + '; max about ' + (1000 / (conv + 5)).toFixed(1) + ' Hz');
+}
+function demoCommand(cmd) {
+  log('> ' + cmd, 'tx');
+  const [verb, arg] = cmd.trim().toUpperCase().split(/[ =]+/), d = demoDev;
+  if (verb === 'RATE') { d.rate = +arg; startDemoTimer(); }
+  else if (verb === 'AVG') d.avg = +arg;
+  else if (verb === 'SMOOTH') d.smooth = +arg;
+  else if (verb === 'UNITS') d.units = arg;
+  else if (verb === 'RAW') { d.zeroed = 0; d.zero = 0; handleLine('ZERO,CLEARED,showing raw sensor reading'); demoCfg(); return; }
+  else if (verb === 'ZERO') { d.zeroed = 1; d.zero = 0.0004; handleLine('ZERO,OK,offset=0.000400 inH2O'); demoCfg(); return; }
+  else if (verb === 'SAVE') { d.saved = 1; handleLine('OK,SAVE,settings stored (zero is not saved)'); demoCfg(); return; }
+  else if (verb === 'DEFAULTS') { Object.assign(d, { rate: 4, avg: 8, smooth: 1, units: 'IN' }); startDemoTimer(); }
+  else if (verb === 'CFG' || verb === 'STATUS') { demoCfg(); return; }
+  else { handleLine(verb === 'HELP' ? 'HELP,(demo) ZERO RAW RATE AVG SMOOTH UNITS SAVE DEFAULTS STATUS' : 'CMD,UNKNOWN,' + verb); return; }
+  d.saved = 0; demoCfg();
+}
+let demoK = 0, demoRssiT = 0;
+function startDemoTimer() {
+  if (demoTimer) clearInterval(demoTimer);
+  let k = demoK;
+  demoTimer = setInterval(() => {
+    k++; demoK = k;
+    const t = Date.now() / 1000;
+    if (t - demoRssiT >= 1) { demoRssiT = t; handleLine('RSSI,' + Math.round(-66 + 10 * Math.sin(t / 22) + (Math.random() - 0.5) * 6)); }
+    if (Math.random() < 0.03) return;  // simulate an occasional lost reading
+    const noise = 0.004 / Math.sqrt(demoDev.avg / 8 * demoDev.smooth);
+    const v = 0.12 * Math.sin(t / 10) + 0.03 * Math.sin(t / 1.75) + (Math.random() - 0.5) * noise;
+    handleLine(t % 100 > 98 ? 'DP,RECOVERING,' + (k % 6) + '/5' : 'DP,' + (v - (demoDev.zeroed ? 0 : -0.0004)).toFixed(5) + (demoDev.zeroed ? ',ZEROED' : ',RAW'));
+  }, 1000 / demoDev.rate);
+}
 
 // ---- chart + stats ----
 const cv = $('cv');
 const probe = document.createElement('span'); probe.style.display = 'none'; document.body.appendChild(probe);
 function css(name) { probe.style.color = 'var(' + name + ')'; return getComputedStyle(probe).color; }
+function updateLink() {
+  const now = Date.now();
+  const live = !!demoTimer || !!(device && device.gatt && device.gatt.connected);
+  // Signal strength chip (RSSI reported by the Feather)
+  const sig = $('sig');
+  if (!live) { sig.dataset.q = '0'; $('sigtext').textContent = 'Signal —'; }
+  else if (rssi === null || now - rssiAt > 3000) {
+    sig.dataset.q = '0';
+    $('sigtext').textContent = now - linkSince > 4000 ? 'No signal data (old firmware?)' : 'Signal …';
+  } else {
+    const q = rssi >= -60 ? 4 : rssi >= -75 ? 3 : rssi >= -85 ? 2 : 1;
+    sig.dataset.q = String(q);
+    $('sigtext').textContent = ['', 'Poor', 'Weak', 'Good', 'Excellent'][q] + ' · ' + rssi + ' dBm';
+  }
+  // Link health: readings received vs expected over the last 10 s
+  while (arrivals.length && now - arrivals[0] > 10000) arrivals.shift();
+  const span = Math.min(10000, now - linkSince);
+  if (!live || span < 2000) {
+    $('sRate').textContent = '—';
+    $('sLink').textContent = live ? 'Measuring…' : 'Not connected';
+    return;
+  }
+  const expected = span / 1000 * expectedHz;
+  const pct = Math.min(100, Math.round(arrivals.length / expected * 100));
+  let gap = 0;
+  for (let i = 1; i < arrivals.length; i++) gap = Math.max(gap, arrivals[i] - arrivals[i - 1]);
+  if (arrivals.length) gap = Math.max(gap, now - arrivals[arrivals.length - 1]);
+  $('sRate').textContent = pct + '%';
+  $('sRate').style.color = pct >= 95 ? 'var(--green)' : pct >= 80 ? 'var(--amber)' : 'var(--red)';
+  $('sLink').textContent = (arrivals.length / (span / 1000)).toFixed(1) + ' Hz · longest gap ' +
+    (gap / 1000).toFixed(1) + ' s · ' + reconnects + ' reconnect' + (reconnects === 1 ? '' : 's');
+}
 function draw() {
   const dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = cv.clientHeight;
@@ -356,10 +576,7 @@ function draw() {
     $('sMin').textContent = Math.min(...vs).toFixed(dec); $('sMax').textContent = Math.max(...vs).toFixed(dec);
   } else ['sMean','sStd','sMin','sMax'].forEach(id => $(id).textContent = '—');
   $('sN').textContent = pts.length;
-  if (lastTimes.length > 2) {
-    const hz = (lastTimes.length - 1) * 1000 / (lastTimes[lastTimes.length - 1] - lastTimes[0]);
-    $('sRate').textContent = hz.toFixed(1) + ' Hz';
-  }
+  updateLink();
 
   const padL = W < 520 ? 52 : 64, padR = 12, padT = 12, padB = 26;
   const pw = W - padL - padR, ph = H - padT - padB;
